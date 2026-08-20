@@ -1,0 +1,519 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>IMU Live Dashboard — 20200001</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  .viz-root {
+    color-scheme: light;
+    --surface-1:      #fcfcfb;
+    --page-plane:     #f9f9f7;
+    --text-primary:   #0b0b0b;
+    --text-secondary: #52514e;
+    --text-muted:     #898781;
+    --grid-hairline:  #e1e0d9;
+    --axis-line:      #c3c2b7;
+    --border-hairline: rgba(11,11,11,0.10);
+    --series-1: #2a78d6; /* blue  */
+    --series-2: #eb6834; /* orange */
+    --series-3: #1baf7a; /* aqua */
+    --status-good: #0ca30c;
+    --status-critical: #d03b3b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) .viz-root {
+      color-scheme: dark;
+      --surface-1:      #1a1a19;
+      --page-plane:     #0d0d0d;
+      --text-primary:   #ffffff;
+      --text-secondary: #c3c2b7;
+      --text-muted:     #898781;
+      --grid-hairline:  #2c2c2a;
+      --axis-line:      #383835;
+      --border-hairline: rgba(255,255,255,0.10);
+      --series-1: #3987e5;
+      --series-2: #d95926;
+      --series-3: #199e70;
+      --status-good: #0ca30c;
+      --status-critical: #e66767;
+    }
+  }
+  :root[data-theme="dark"] .viz-root {
+    color-scheme: dark;
+    --surface-1:      #1a1a19;
+    --page-plane:     #0d0d0d;
+    --text-primary:   #ffffff;
+    --text-secondary: #c3c2b7;
+    --text-muted:     #898781;
+    --grid-hairline:  #2c2c2a;
+    --axis-line:      #383835;
+    --border-hairline: rgba(255,255,255,0.10);
+    --series-1: #3987e5;
+    --series-2: #d95926;
+    --series-3: #199e70;
+    --status-good: #0ca30c;
+    --status-critical: #e66767;
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--page-plane);
+    color: var(--text-primary);
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  body { min-height: 100vh; }
+
+  .page {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 24px 20px 48px;
+  }
+
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    margin-bottom: 20px;
+  }
+  h1 {
+    font-size: 18px;
+    font-weight: 600;
+    margin: 0;
+  }
+  .sub {
+    font-size: 13px;
+    color: var(--text-secondary);
+    margin-top: 2px;
+  }
+
+  .status {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: var(--text-secondary);
+  }
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--status-critical);
+    flex-shrink: 0;
+  }
+  .dot.connected { background: var(--status-good); }
+
+  .card {
+    background: var(--surface-1);
+    border: 1px solid var(--border-hairline);
+    border-radius: 12px;
+    padding: 16px 18px 8px;
+    margin-bottom: 20px;
+  }
+  .card-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    margin-bottom: 8px;
+  }
+  .card-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+  .legend {
+    display: flex;
+    gap: 14px;
+    font-size: 12px;
+    color: var(--text-secondary);
+  }
+  .legend span {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .swatch {
+    width: 10px;
+    height: 10px;
+    border-radius: 2px;
+    display: inline-block;
+  }
+  .chart-wrap { height: 260px; }
+  #sharedMap { height: 360px; }
+
+  .stat-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: 12px;
+  }
+  .stat-tile {
+    background: var(--surface-1);
+    border: 1px solid var(--border-hairline);
+    border-radius: 10px;
+    padding: 12px 14px;
+  }
+  .stat-label {
+    font-size: 11px;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .stat-value {
+    font-size: 20px;
+    font-weight: 600;
+    margin-top: 4px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  details.raw {
+    margin-top: 4px;
+    font-size: 12px;
+    color: var(--text-secondary);
+  }
+  details.raw summary { cursor: pointer; padding: 4px 0; }
+  details.raw pre {
+    background: var(--page-plane);
+    border: 1px solid var(--border-hairline);
+    border-radius: 8px;
+    padding: 10px 12px;
+    overflow-x: auto;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .peer-section { margin-bottom: 12px; }
+  .peer-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    margin: 0 0 10px;
+    padding-top: 8px;
+    border-top: 1px solid var(--border-hairline);
+  }
+  .peer-section:first-child .peer-title { border-top: none; padding-top: 0; }
+
+  .hidden { display: none; }
+  .mapWrap { border-radius: 8px; overflow: hidden; }
+  .mapWrap .leaflet-popup-content-wrapper,
+  .mapWrap .leaflet-popup-tip {
+    background: var(--surface-1);
+    color: var(--text-primary);
+  }
+</style>
+</head>
+<body>
+<div class="viz-root">
+  <div class="page">
+    <header>
+      <div>
+        <h1>IMU Live Dashboard</h1>
+        <div class="sub" id="topicLine">dev/device/20200001/board/test/imu_central</div>
+      </div>
+      <div class="status"><span class="dot" id="statusDot"></span><span id="statusText">Connecting…</span></div>
+    </header>
+
+    <div class="card mapCard hidden" id="mapCard">
+      <div class="card-head">
+        <div class="card-title">Location</div>
+      </div>
+      <div class="chart-wrap mapWrap" id="sharedMap"></div>
+    </div>
+
+    <div id="peers"></div>
+  </div>
+</div>
+
+<template id="peerTemplate">
+  <section class="peer-section">
+    <h2 class="peer-title"></h2>
+
+    <div class="card">
+      <div class="card-head">
+        <div class="card-title">Accelerometer (g)</div>
+        <div class="legend">
+          <span><i class="swatch" style="background:var(--series-1)"></i>ax</span>
+          <span><i class="swatch" style="background:var(--series-2)"></i>ay</span>
+          <span><i class="swatch" style="background:var(--series-3)"></i>az</span>
+        </div>
+      </div>
+      <div class="chart-wrap"><canvas class="accelCanvas"></canvas></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div class="card-title">Gyroscope (deg/s)</div>
+        <div class="legend">
+          <span><i class="swatch" style="background:var(--series-1)"></i>gx</span>
+          <span><i class="swatch" style="background:var(--series-2)"></i>gy</span>
+          <span><i class="swatch" style="background:var(--series-3)"></i>gz</span>
+        </div>
+      </div>
+      <div class="chart-wrap"><canvas class="gyroCanvas"></canvas></div>
+    </div>
+
+    <div class="stat-grid">
+      <div class="stat-tile"><div class="stat-label">Sample rate</div><div class="stat-value statRate">–</div></div>
+      <div class="stat-tile"><div class="stat-label">GPS fix</div><div class="stat-value statFix">–</div></div>
+      <div class="stat-tile"><div class="stat-label">Satellites</div><div class="stat-value statSats">–</div></div>
+      <div class="stat-tile"><div class="stat-label">Speed</div><div class="stat-value statSpeed">–</div></div>
+      <div class="stat-tile"><div class="stat-label">Heading</div><div class="stat-value statHeading">–</div></div>
+      <div class="stat-tile"><div class="stat-label">Latitude</div><div class="stat-value statLat">–</div></div>
+      <div class="stat-tile"><div class="stat-label">Longitude</div><div class="stat-value statLon">–</div></div>
+    </div>
+
+    <details class="raw">
+      <summary>Raw latest message</summary>
+      <pre class="rawMsg">–</pre>
+    </details>
+  </section>
+</template>
+
+<script>
+const WINDOW_SECONDS = 20;
+
+function cssVar(name) {
+  return getComputedStyle(document.querySelector('.viz-root')).getPropertyValue(name).trim();
+}
+
+function makeChartOnCanvas(canvas, seriesKeys) {
+  const ctx = canvas.getContext('2d');
+  const colors = [cssVar('--series-1'), cssVar('--series-2'), cssVar('--series-3')];
+  return new Chart(ctx, {
+    type: 'line',
+    data: {
+      datasets: seriesKeys.map((key, i) => ({
+        label: key,
+        data: [],
+        borderColor: colors[i],
+        backgroundColor: colors[i],
+        borderWidth: 2,
+        pointRadius: 0,
+        pointHoverRadius: 4,
+        tension: 0,
+        parsing: false,
+      })),
+    },
+    options: {
+      animation: false,
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          mode: 'index',
+          intersect: false,
+          callbacks: {
+            title: (items) => items.length ? `t = ${items[0].parsed.x.toFixed(1)}s` : '',
+          },
+        },
+      },
+      scales: {
+        x: {
+          type: 'linear',
+          grid: { color: cssVar('--grid-hairline') },
+          border: { color: cssVar('--axis-line') },
+          ticks: { color: cssVar('--text-muted'), callback: (v) => v.toFixed(0) + 's' },
+        },
+        y: {
+          grid: { color: cssVar('--grid-hairline') },
+          border: { color: cssVar('--axis-line') },
+          ticks: { color: cssVar('--text-muted') },
+        },
+      },
+    },
+  });
+}
+
+const peersContainer = document.getElementById('peers');
+const peerTemplate = document.getElementById('peerTemplate');
+const peers = new Map(); // device key -> { el, accelChart, gyroChart, t0, ... }
+const nameByBoardPeer = new Map(); // "board:peerId" -> last known name, survives a brief reconnect that omits it
+
+function boardFromTopic(topic) {
+  const match = topic.match(/\/board\/([^/]+)\//);
+  return match ? match[1] : topic;
+}
+
+// Peer numbers are assigned per-board and collide across boards (e.g. "test" board's
+// peer 0 and "central-b"'s peer 0 are different physical devices) -- the device name
+// is the only identifier stable across boards, so it's the grouping key when present.
+function getOrCreatePeer(key, peerId, board, name) {
+  if (peers.has(key)) return peers.get(key);
+
+  const fragment = peerTemplate.content.cloneNode(true);
+  const el = fragment.querySelector('.peer-section');
+  el.querySelector('.peer-title').textContent = name
+    ? `${name} (peer ${peerId} · ${board})`
+    : `Peer ${peerId} (${board})`;
+  peersContainer.appendChild(fragment);
+
+  const peer = {
+    el,
+    t0: null,
+    lastT: null,
+    lastReceiptMs: null,
+    pendingRaw: null,
+    rateTimestamps: [],
+    accelChart: makeChartOnCanvas(el.querySelector('.accelCanvas'), ['ax', 'ay', 'az']),
+    gyroChart: makeChartOnCanvas(el.querySelector('.gyroCanvas'), ['gx', 'gy', 'gz']),
+  };
+  peers.set(key, peer);
+  return peer;
+}
+
+function pushSample(chart, keys, t, data) {
+  chart.data.datasets.forEach((ds, i) => {
+    ds.data.push({ x: t, y: data[keys[i]] });
+  });
+  const cutoff = t - WINDOW_SECONDS;
+  chart.data.datasets.forEach((ds) => {
+    while (ds.data.length && ds.data[0].x < cutoff) ds.data.shift();
+  });
+}
+
+const RENDER_INTERVAL_MS = 30;
+const RATE_WINDOW_MS = 3000;
+
+function renderTick() {
+  const now = Date.now();
+  for (const peer of peers.values()) {
+    if (peer.lastT === null) continue;
+    // The source device can stall for ~1-2s between publishes; if the window's right edge
+    // tracked only the last sample's timestamp, the whole chart would appear to freeze during
+    // the stall instead of continuing to scroll like a live feed.
+    const elapsedSinceData = peer.lastReceiptMs !== null ? (now - peer.lastReceiptMs) / 1000 : 0;
+    const currentT = peer.lastT + Math.max(0, elapsedSinceData);
+    const cutoff = currentT - WINDOW_SECONDS;
+    for (const chart of [peer.accelChart, peer.gyroChart]) {
+      chart.options.scales.x.min = cutoff;
+      chart.options.scales.x.max = currentT;
+      chart.update('none');
+    }
+    if (peer.pendingRaw) {
+      peer.el.querySelector('.rawMsg').textContent = peer.pendingRaw;
+    }
+
+    const rateCutoff = now - RATE_WINDOW_MS;
+    while (peer.rateTimestamps.length && peer.rateTimestamps[0] < rateCutoff) peer.rateTimestamps.shift();
+    const ts = peer.rateTimestamps;
+    let hzText = '–';
+    if (ts.length >= 2) {
+      const spanSec = (ts[ts.length - 1] - ts[0]) / 1000;
+      const hz = spanSec > 0 ? (ts.length - 1) / spanSec : 0;
+      hzText = hz.toFixed(1) + ' Hz';
+    }
+    setStat(peer.el, 'statRate', hzText);
+  }
+}
+setInterval(renderTick, RENDER_INTERVAL_MS);
+
+const statusDot = document.getElementById('statusDot');
+const statusText = document.getElementById('statusText');
+
+function setConnected(connected) {
+  statusDot.classList.toggle('connected', connected);
+  statusText.textContent = connected ? 'Connected' : 'Disconnected — retrying…';
+}
+
+function setStat(el, className, value) {
+  el.querySelector('.' + className).textContent = value;
+}
+
+const sharedMap = { map: null, markers: new Map() }; // device key -> L.marker
+
+function ensureSharedMap(lat, lon) {
+  if (sharedMap.map) return sharedMap.map;
+  document.getElementById('mapCard').classList.remove('hidden');
+  sharedMap.map = L.map('sharedMap').setView([lat, lon], 16);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '&copy; OpenStreetMap contributors',
+    maxZoom: 19,
+  }).addTo(sharedMap.map);
+  sharedMap.map.invalidateSize();
+  return sharedMap.map;
+}
+
+function updateSharedMarker(key, label, lat, lon, d) {
+  const map = ensureSharedMap(lat, lon);
+
+  let marker = sharedMap.markers.get(key);
+  if (!marker) {
+    marker = L.marker([lat, lon]).addTo(map).bindTooltip(label, { permanent: true, direction: 'top' });
+    sharedMap.markers.set(key, marker);
+  }
+  marker.setLatLng([lat, lon]);
+  marker.bindPopup(`${label} — speed ${d.speed?.toFixed(2) ?? '–'} m/s · heading ${d.heading?.toFixed(1) ?? '–'}°`);
+
+  if (sharedMap.markers.size === 1) {
+    map.setView([lat, lon], map.getZoom() < 5 ? 16 : map.getZoom());
+  } else {
+    const bounds = L.latLngBounds([...sharedMap.markers.values()].map((m) => m.getLatLng()));
+    map.fitBounds(bounds, { padding: [40, 40], maxZoom: 17 });
+  }
+}
+
+function handleData(msg) {
+  const d = msg.data;
+  const peerId = d.peer ?? 0;
+  const board = boardFromTopic(msg.topic);
+  const boardPeerKey = `${board}:${peerId}`;
+
+  let name = typeof d.name === 'string' && d.name ? d.name : null;
+  if (name) nameByBoardPeer.set(boardPeerKey, name);
+  else name = nameByBoardPeer.get(boardPeerKey) ?? null;
+
+  const key = name ? `name:${name}` : `board:${board}:peer:${peerId}`;
+  const peer = getOrCreatePeer(key, peerId, board, name);
+
+  if (peer.t0 === null) peer.t0 = msg.ts;
+  const t = (msg.ts - peer.t0) / 1000;
+  peer.lastT = t;
+  peer.lastReceiptMs = Date.now();
+  peer.rateTimestamps.push(msg.ts);
+
+  if (typeof d.ax === 'number') pushSample(peer.accelChart, ['ax', 'ay', 'az'], t, d);
+  if (typeof d.gx === 'number') pushSample(peer.gyroChart, ['gx', 'gy', 'gz'], t, d);
+
+  if ('fix' in d) setStat(peer.el, 'statFix', d.fix ? 'Yes' : 'No');
+  if ('sats' in d) setStat(peer.el, 'statSats', d.sats);
+  if ('speed' in d) setStat(peer.el, 'statSpeed', d.speed.toFixed(2) + ' m/s');
+  if ('heading' in d) setStat(peer.el, 'statHeading', d.heading.toFixed(1) + '°');
+  if ('lat' in d) setStat(peer.el, 'statLat', d.lat.toFixed(6));
+  if ('lon' in d) setStat(peer.el, 'statLon', d.lon.toFixed(6));
+
+  if (d.fix && typeof d.lat === 'number' && typeof d.lon === 'number' && (d.lat !== 0 || d.lon !== 0)) {
+    updateSharedMarker(key, name ?? `peer ${peerId}`, d.lat, d.lon, d);
+  }
+
+  peer.pendingRaw = JSON.stringify(d, null, 2);
+}
+
+function connect() {
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  const ws = new WebSocket(`${proto}://${location.host}/ws`);
+
+  ws.onopen = () => setConnected(true);
+  ws.onclose = () => { setConnected(false); setTimeout(connect, 2000); };
+  ws.onerror = () => ws.close();
+
+  ws.onmessage = (evt) => {
+    const msg = JSON.parse(evt.data);
+    if (msg.type === 'status') setConnected(msg.connected);
+    else if (msg.type === 'data') handleData(msg);
+  };
+}
+
+connect();
+</script>
+</body>
+</html>

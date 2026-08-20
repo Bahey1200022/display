@@ -25,7 +25,8 @@ const {
   MQTT_USERNAME,
   MQTT_PASSWORD,
   MQTT_TOPIC,
-  HTTP_PORT = '8787',
+  PORT,
+  HTTP_PORT = PORT || '8787',
 } = process.env;
 
 const MIME = {

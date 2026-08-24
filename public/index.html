@@ -298,8 +298,17 @@ function makeChartOnCanvas(canvas, seriesKeys) {
         borderWidth: 2,
         pointRadius: 0,
         pointHoverRadius: 4,
+        // Monotone cubic interpolation drew a nicer curve, but re-fitting a spline
+        // over a window this dense (~1300+ points/series) on every animation frame
+        // across several peers/charts was heavy enough to visibly choke the render
+        // loop. Straight segments are cheap, and the data smoothing above already
+        // does most of the work of not looking jagged.
         tension: 0,
         parsing: false,
+        // Data is only ever appended at the back and shifted off the front (see
+        // pushSample), so it's already sorted by x -- this skips Chart.js's own
+        // per-update sort/validation pass over the whole array.
+        normalized: true,
       })),
     },
     options: {
@@ -316,6 +325,12 @@ function makeChartOnCanvas(canvas, seriesKeys) {
             title: (items) => items.length ? `t = ${items[0].parsed.x.toFixed(1)}s` : '',
           },
         },
+        // The window holds far more points (~1300+/series) than there are horizontal
+        // pixels to plot them on. Without decimation, Chart.js still walks and draws
+        // every one of them every frame; min-max keeps each pixel column's extremes
+        // (so real spikes, like the sharp gyro transients, don't get averaged away)
+        // while only actually drawing a couple of points per pixel.
+        decimation: { enabled: true, algorithm: 'min-max' },
       },
       scales: {
         x: {
@@ -327,10 +342,12 @@ function makeChartOnCanvas(canvas, seriesKeys) {
           ticks: { color: cssVar('--text-muted'), stepSize: WINDOW_SECONDS / 4, callback: (v) => v.toFixed(0) + 's' },
         },
         y: {
-          // Real signal amplitude varies a lot by device/mount, so fit the axis to
-          // whatever's actually in the visible window (with a little padding) instead
-          // of a fixed range that can leave the line squashed flat or clipped.
-          grace: '10%',
+          // Real signal amplitude varies a lot by device/mount, so the axis is fit to
+          // whatever's actually in the visible window (with padding) rather than a
+          // fixed range that could leave the line squashed flat or clipped. min/max
+          // are set explicitly (not Chart.js's own auto-range) and glided smoothly by
+          // renderTick -- letting Chart.js re-derive "nice" bounds from scratch every
+          // frame as points enter/exit the sliding window made the whole plot jitter.
           grid: { color: cssVar('--grid-hairline') },
           border: { color: cssVar('--axis-line') },
           ticks: { color: cssVar('--text-muted') },
@@ -372,6 +389,12 @@ function getOrCreatePeer(key, peerId, board, name) {
     rateTimestamps: [],
     filtered: {},
     filteredT: null,
+    lastAxisFrameMs: null,
+    lastExtentCalcMs: null,
+    accelYRange: null,
+    gyroYRange: null,
+    accelYTarget: null,
+    gyroYTarget: null,
     accelChart: makeChartOnCanvas(el.querySelector('.accelCanvas'), ['ax', 'ay', 'az']),
     gyroChart: makeChartOnCanvas(el.querySelector('.gyroCanvas'), ['gx', 'gy', 'gz']),
   };
@@ -385,7 +408,9 @@ function getOrCreatePeer(key, peerId, board, name) {
 // consistent regardless of the gap since the last sample, and it also means a big
 // gap (e.g. a stall) naturally snaps close to the raw value again instead of the
 // filter dragging stale state across the gap.
-const FILTER_TAU_SECONDS = 0.04; // ~4Hz cutoff: cuts sensor noise without lagging real motion
+const FILTER_TAU_SECONDS = 0.1; // ~1.6Hz cutoff: the y-axis fits tightly to whatever's
+// visible, so at-rest sensor noise (a few thousandths of a g) fills the whole plot height
+// unless it's cut harder than a quick motion event needs
 
 function smoothSample(peer, t, keys, data) {
   const dt = peer.filteredT !== null ? t - peer.filteredT : 0;
@@ -414,6 +439,47 @@ const RATE_WINDOW_MS = 3000;
 // Comfortably above the ~100ms gap between normal batches, well below a real device stall.
 const STALL_THRESHOLD_MS = 300;
 
+// How quickly the y-axis bounds glide toward the visible window's actual data range.
+// Snapping straight to that range every frame (60/sec) made the whole plot "breathe" as
+// points aged out of the sliding window shifted the min/max by tiny amounts — this reads
+// as vibration even when the underlying signal is essentially flat.
+const Y_AXIS_TAU_SECONDS = 0.5;
+const Y_AXIS_PADDING_FRAC = 0.15;
+// Recomputing the extent means scanning every point in the visible window (~1300+
+// per series). The glide already smooths bound changes over ~0.5s, so recalculating
+// the target that often every single animation frame (60/sec) is wasted work --
+// doing it a few times a second is visually identical and far cheaper.
+const Y_AXIS_RECALC_MS = 150;
+
+function visibleExtent(chart) {
+  let min = Infinity, max = -Infinity;
+  for (const ds of chart.data.datasets) {
+    for (const pt of ds.data) {
+      if (pt.y < min) min = pt.y;
+      if (pt.y > max) max = pt.y;
+    }
+  }
+  if (!isFinite(min) || !isFinite(max)) return null;
+  if (min === max) { min -= 1; max += 1; }
+  const pad = (max - min) * Y_AXIS_PADDING_FRAC;
+  return { min: min - pad, max: max + pad };
+}
+
+function glideAxisRange(prevRange, target, dt) {
+  if (!prevRange) return target;
+  const alpha = dt > 0 ? 1 - Math.exp(-dt / Y_AXIS_TAU_SECONDS) : 1;
+  return {
+    min: prevRange.min + alpha * (target.min - prevRange.min),
+    max: prevRange.max + alpha * (target.max - prevRange.max),
+  };
+}
+
+// A 20s sliding window with a 0.5s-tau axis glide doesn't read any less smooth at
+// 30fps than 60 -- but redrawing every chart (decimation walk + canvas repaint) for
+// every peer twice as often as needed was the actual source of the jank, especially
+// with more than a couple of peers connected at once.
+const RENDER_INTERVAL_MS = 33;
+
 function renderTick() {
   const now = Date.now();
 
@@ -431,9 +497,28 @@ function renderTick() {
     const stallMs = Math.max(0, sinceReceiptMs - STALL_THRESHOLD_MS);
     const currentT = peer.lastT + stallMs / 1000;
     const cutoff = currentT - WINDOW_SECONDS;
-    for (const chart of [peer.accelChart, peer.gyroChart]) {
+
+    const axisDt = peer.lastAxisFrameMs !== null ? (now - peer.lastAxisFrameMs) / 1000 : 0;
+    peer.lastAxisFrameMs = now;
+
+    const recalcExtent = peer.lastExtentCalcMs === null || now - peer.lastExtentCalcMs >= Y_AXIS_RECALC_MS;
+    if (recalcExtent) peer.lastExtentCalcMs = now;
+
+    for (const [chart, rangeKey, targetKey] of [
+      [peer.accelChart, 'accelYRange', 'accelYTarget'],
+      [peer.gyroChart, 'gyroYRange', 'gyroYTarget'],
+    ]) {
       chart.options.scales.x.min = cutoff;
       chart.options.scales.x.max = currentT;
+      if (recalcExtent) {
+        const target = visibleExtent(chart);
+        if (target) peer[targetKey] = target;
+      }
+      if (peer[targetKey]) {
+        peer[rangeKey] = glideAxisRange(peer[rangeKey], peer[targetKey], axisDt);
+        chart.options.scales.y.min = peer[rangeKey].min;
+        chart.options.scales.y.max = peer[rangeKey].max;
+      }
       chart.update('none');
     }
     if (peer.pendingRaw) {
@@ -451,9 +536,9 @@ function renderTick() {
     }
     setStat(peer.el, 'statRate', hzText);
   }
-  requestAnimationFrame(renderTick);
+  setTimeout(renderTick, RENDER_INTERVAL_MS);
 }
-requestAnimationFrame(renderTick);
+setTimeout(renderTick, RENDER_INTERVAL_MS);
 
 const statusDot = document.getElementById('statusDot');
 const statusText = document.getElementById('statusText');

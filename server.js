@@ -99,9 +99,17 @@ mqttClient.on('message', (topic, message) => {
   // exact duplicates so only real samples get plotted.
   const samples = raw.filter((s, i) => i === 0 || JSON.stringify(s) !== JSON.stringify(raw[i - 1]));
 
+  // A topic can carry more than one physical device (they share a board and are
+  // only distinguished by the `peer` field in the payload), and each publishes on
+  // its own independent schedule. Pacing state has to be kept per peer, not per
+  // topic — otherwise two interleaved devices look like one stream running at
+  // their combined rate, which throws off every peer's own sample spacing.
+  const peer = samples[0]?.peer ?? 0;
+  const paceKey = `${topic}:${peer}`;
+
   const now = Date.now();
-  const prev = lastMsgTime[topic];
-  lastMsgTime[topic] = now;
+  const prev = lastMsgTime[paceKey];
+  lastMsgTime[paceKey] = now;
 
   // The device's publish rate isn't a fixed known constant, so the per-sample
   // spacing has to be measured from delivery gaps rather than assumed. But
@@ -117,13 +125,18 @@ mqttClient.on('message', (topic, message) => {
   // would draw a reversed segment.
   const span = prev != null ? Math.min(now - prev, MAX_BATCH_SPAN_MS) : 0;
   const instantStep = samples.length > 0 ? span / samples.length : 0;
-  if (instantStep > 0) {
-    const prevStep = stepEstimateMs[topic];
-    stepEstimateMs[topic] = prevStep == null ? instantStep : prevStep + STEP_EMA_ALPHA * (instantStep - prevStep);
+  // A 1-sample message's own gap isn't a per-sample interval, it's just "however
+  // long since the last publish" -- occasional singleton messages interleaved with
+  // real multi-sample batches would otherwise inject wildly inflated readings into
+  // the estimate (a 100ms gap misread as one 100ms-long sample) that a slow-moving
+  // EMA can never fully recover from once biased upward.
+  if (instantStep > 0 && samples.length > 1) {
+    const prevStep = stepEstimateMs[paceKey];
+    stepEstimateMs[paceKey] = prevStep == null ? instantStep : prevStep + STEP_EMA_ALPHA * (instantStep - prevStep);
   }
-  const step = stepEstimateMs[topic] ?? instantStep;
+  const step = stepEstimateMs[paceKey] ?? instantStep;
 
-  let start = nextSampleTs[topic];
+  let start = nextSampleTs[paceKey];
   if (start == null || now - (start + step * samples.length) > MAX_BATCH_SPAN_MS) {
     start = now - step * samples.length;
   }
@@ -132,7 +145,7 @@ mqttClient.on('message', (topic, message) => {
     const ts = start + i * step;
     broadcast({ type: 'data', topic, data, ts });
   });
-  nextSampleTs[topic] = start + step * samples.length;
+  nextSampleTs[paceKey] = start + step * samples.length;
 });
 
 server.listen(Number(HTTP_PORT), () => {

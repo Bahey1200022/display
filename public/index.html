@@ -322,9 +322,15 @@ function makeChartOnCanvas(canvas, seriesKeys) {
           type: 'linear',
           grid: { color: cssVar('--grid-hairline') },
           border: { color: cssVar('--axis-line') },
-          ticks: { color: cssVar('--text-muted'), callback: (v) => v.toFixed(0) + 's' },
+          // Fixed stepSize so Chart.js doesn't re-derive a "nice" tick interval on
+          // every redraw of this continuously-sliding window.
+          ticks: { color: cssVar('--text-muted'), stepSize: WINDOW_SECONDS / 4, callback: (v) => v.toFixed(0) + 's' },
         },
         y: {
+          // Real signal amplitude varies a lot by device/mount, so fit the axis to
+          // whatever's actually in the visible window (with a little padding) instead
+          // of a fixed range that can leave the line squashed flat or clipped.
+          grace: '10%',
           grid: { color: cssVar('--grid-hairline') },
           border: { color: cssVar('--axis-line') },
           ticks: { color: cssVar('--text-muted') },
@@ -364,11 +370,34 @@ function getOrCreatePeer(key, peerId, board, name) {
     lastReceiptMs: null,
     pendingRaw: null,
     rateTimestamps: [],
+    filtered: {},
+    filteredT: null,
     accelChart: makeChartOnCanvas(el.querySelector('.accelCanvas'), ['ax', 'ay', 'az']),
     gyroChart: makeChartOnCanvas(el.querySelector('.gyroCanvas'), ['gx', 'gy', 'gz']),
   };
   peers.set(key, peer);
   return peer;
+}
+
+// Single-pole low-pass, sized by a time constant rather than a fixed per-sample
+// alpha: samples arrive in irregular batches (see server.js), so an alpha tuned for
+// one dt would over- or under-smooth at another. This keeps the cutoff frequency
+// consistent regardless of the gap since the last sample, and it also means a big
+// gap (e.g. a stall) naturally snaps close to the raw value again instead of the
+// filter dragging stale state across the gap.
+const FILTER_TAU_SECONDS = 0.04; // ~4Hz cutoff: cuts sensor noise without lagging real motion
+
+function smoothSample(peer, t, keys, data) {
+  const dt = peer.filteredT !== null ? t - peer.filteredT : 0;
+  const alpha = dt > 0 ? 1 - Math.exp(-dt / FILTER_TAU_SECONDS) : 1;
+  const out = {};
+  for (const key of keys) {
+    const raw = data[key];
+    const prev = peer.filtered[key];
+    out[key] = prev === undefined ? raw : prev + alpha * (raw - prev);
+    peer.filtered[key] = out[key];
+  }
+  return out;
 }
 
 function pushSample(chart, keys, t, data) {
@@ -381,18 +410,26 @@ function pushSample(chart, keys, t, data) {
   });
 }
 
-const RENDER_INTERVAL_MS = 30;
 const RATE_WINDOW_MS = 3000;
+// Comfortably above the ~100ms gap between normal batches, well below a real device stall.
+const STALL_THRESHOLD_MS = 300;
 
 function renderTick() {
   const now = Date.now();
+
   for (const peer of peers.values()) {
     if (peer.lastT === null) continue;
     // The source device can stall for ~1-2s between publishes; if the window's right edge
     // tracked only the last sample's timestamp, the whole chart would appear to freeze during
-    // the stall instead of continuing to scroll like a live feed.
-    const elapsedSinceData = peer.lastReceiptMs !== null ? (now - peer.lastReceiptMs) / 1000 : 0;
-    const currentT = peer.lastT + Math.max(0, elapsedSinceData);
+    // the stall instead of continuing to scroll like a live feed. But normal traffic already
+    // arrives in small batches every ~100ms, not as a smooth stream — extrapolating from every
+    // single receipt (rather than only once a real stall is underway) made the window's right
+    // edge continuously drift ahead of the last real point and snap back, which read as the
+    // line/axis vibrating. Only extrapolate past STALL_THRESHOLD_MS, i.e. once a gap clearly
+    // exceeds normal batch spacing.
+    const sinceReceiptMs = peer.lastReceiptMs !== null ? now - peer.lastReceiptMs : 0;
+    const stallMs = Math.max(0, sinceReceiptMs - STALL_THRESHOLD_MS);
+    const currentT = peer.lastT + stallMs / 1000;
     const cutoff = currentT - WINDOW_SECONDS;
     for (const chart of [peer.accelChart, peer.gyroChart]) {
       chart.options.scales.x.min = cutoff;
@@ -414,8 +451,9 @@ function renderTick() {
     }
     setStat(peer.el, 'statRate', hzText);
   }
+  requestAnimationFrame(renderTick);
 }
-setInterval(renderTick, RENDER_INTERVAL_MS);
+requestAnimationFrame(renderTick);
 
 const statusDot = document.getElementById('statusDot');
 const statusText = document.getElementById('statusText');
@@ -481,8 +519,13 @@ function handleData(msg) {
   peer.lastReceiptMs = Date.now();
   peer.rateTimestamps.push(msg.ts);
 
-  if (typeof d.ax === 'number') pushSample(peer.accelChart, ['ax', 'ay', 'az'], t, d);
-  if (typeof d.gx === 'number') pushSample(peer.gyroChart, ['gx', 'gy', 'gz'], t, d);
+  if (typeof d.ax === 'number') {
+    pushSample(peer.accelChart, ['ax', 'ay', 'az'], t, smoothSample(peer, t, ['ax', 'ay', 'az'], d));
+  }
+  if (typeof d.gx === 'number') {
+    pushSample(peer.gyroChart, ['gx', 'gy', 'gz'], t, smoothSample(peer, t, ['gx', 'gy', 'gz'], d));
+  }
+  peer.filteredT = t;
 
   if ('fix' in d) setStat(peer.el, 'statFix', d.fix ? 'Yes' : 'No');
   if ('sats' in d) setStat(peer.el, 'statSats', d.sats);

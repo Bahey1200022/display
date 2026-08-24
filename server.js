@@ -80,6 +80,12 @@ mqttClient.on('reconnect', () => broadcast({ type: 'status', connected: false })
 mqttClient.on('close', () => broadcast({ type: 'status', connected: false }));
 mqttClient.on('error', (err) => console.error('MQTT error:', err.message));
 
+const MAX_BATCH_SPAN_MS = 500;
+const STEP_EMA_ALPHA = 0.2;
+const lastMsgTime = {};
+const stepEstimateMs = {};
+const nextSampleTs = {};
+
 mqttClient.on('message', (topic, message) => {
   let parsed;
   try {
@@ -87,11 +93,46 @@ mqttClient.on('message', (topic, message) => {
   } catch {
     parsed = { raw: message.toString() };
   }
-  const samples = Array.isArray(parsed) ? parsed : [parsed];
-  const ts = Date.now();
-  for (const data of samples) {
-    broadcast({ type: 'data', topic, data, ts });
+  const raw = Array.isArray(parsed) ? parsed : [parsed];
+
+  // Some batches carry each real reading twice back-to-back; drop consecutive
+  // exact duplicates so only real samples get plotted.
+  const samples = raw.filter((s, i) => i === 0 || JSON.stringify(s) !== JSON.stringify(raw[i - 1]));
+
+  const now = Date.now();
+  const prev = lastMsgTime[topic];
+  lastMsgTime[topic] = now;
+
+  // The device's publish rate isn't a fixed known constant, so the per-sample
+  // spacing has to be measured from delivery gaps rather than assumed. But
+  // messages don't arrive evenly spaced over the network — they can queue up and
+  // land back-to-back (gap ~0) right after a brief delay. Sizing a batch's own
+  // step from its own instantaneous gap made a back-to-back message stack all of
+  // its samples on the same timestamp. Instead, smooth the per-sample interval
+  // across messages (skipping zero-gap readings so they can't collapse the
+  // estimate) and pace samples off a virtual clock that keeps advancing between
+  // messages, only resyncing forward toward `now` if it has fallen further behind
+  // than a real stall would explain. Never resync backward — an anchor that's
+  // briefly running ahead of `now` is invisible on the chart, but a backward jump
+  // would draw a reversed segment.
+  const span = prev != null ? Math.min(now - prev, MAX_BATCH_SPAN_MS) : 0;
+  const instantStep = samples.length > 0 ? span / samples.length : 0;
+  if (instantStep > 0) {
+    const prevStep = stepEstimateMs[topic];
+    stepEstimateMs[topic] = prevStep == null ? instantStep : prevStep + STEP_EMA_ALPHA * (instantStep - prevStep);
   }
+  const step = stepEstimateMs[topic] ?? instantStep;
+
+  let start = nextSampleTs[topic];
+  if (start == null || now - (start + step * samples.length) > MAX_BATCH_SPAN_MS) {
+    start = now - step * samples.length;
+  }
+
+  samples.forEach((data, i) => {
+    const ts = start + i * step;
+    broadcast({ type: 'data', topic, data, ts });
+  });
+  nextSampleTs[topic] = start + step * samples.length;
 });
 
 server.listen(Number(HTTP_PORT), () => {

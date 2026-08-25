@@ -261,6 +261,7 @@
     </div>
 
     <div class="stat-grid">
+      <div class="stat-tile"><div class="stat-label">Central</div><div class="stat-value statCentral">–</div></div>
       <div class="stat-tile"><div class="stat-label">Sample rate</div><div class="stat-value statRate">–</div></div>
       <div class="stat-tile"><div class="stat-label">GPS fix</div><div class="stat-value statFix">–</div></div>
       <div class="stat-tile"><div class="stat-label">Satellites</div><div class="stat-value statSats">–</div></div>
@@ -612,6 +613,7 @@ function handleData(msg) {
   }
   peer.filteredT = t;
 
+  if ('central_id' in d) setStat(peer.el, 'statCentral', d.central_id);
   if ('fix' in d) setStat(peer.el, 'statFix', d.fix ? 'Yes' : 'No');
   if ('sats' in d) setStat(peer.el, 'statSats', d.sats);
   if ('speed' in d) setStat(peer.el, 'statSpeed', d.speed.toFixed(2) + ' m/s');

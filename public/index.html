@@ -395,6 +395,97 @@
     transition: background-color 0.15s, color 0.15s;
   }
   .btn:hover { background: var(--accent); color: var(--accent-ink); }
+  .btn-primary { background: var(--accent); color: var(--accent-ink); }
+  .btn-primary:hover { opacity: 0.9; background: var(--accent); color: var(--accent-ink); }
+
+  .coach-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+  #recordBtn.recording {
+    border-color: var(--status-critical);
+    background: var(--status-critical);
+    color: #fff;
+  }
+  .record-status {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--status-critical);
+  }
+
+  .modal-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.5);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 100;
+  }
+  .modal {
+    background: var(--surface-1);
+    border: 1px solid var(--border-hairline);
+    border-radius: 12px;
+    padding: 20px 22px;
+    width: 320px;
+    max-width: calc(100vw - 32px);
+  }
+  .modal-title {
+    font-family: 'Oswald', system-ui, sans-serif;
+    font-size: 16px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    margin: 0 0 14px;
+  }
+  .modal-field { margin-bottom: 14px; }
+  .modal-radio-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    color: var(--text-primary);
+    margin-bottom: 6px;
+    cursor: pointer;
+  }
+  .modal-player-list {
+    max-height: 160px;
+    overflow-y: auto;
+    border: 1px solid var(--border-hairline);
+    border-radius: 8px;
+    padding: 6px 10px;
+    margin-bottom: 14px;
+  }
+  .modal-player-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    padding: 5px 0;
+    cursor: pointer;
+  }
+  .modal-label {
+    display: block;
+    font-size: 12px;
+    color: var(--text-secondary);
+    margin-bottom: 6px;
+  }
+  .modal-text-input {
+    width: 100%;
+    padding: 7px 10px;
+    border: 1px solid var(--border-hairline);
+    border-radius: 6px;
+    background: var(--page-plane);
+    color: var(--text-primary);
+    font-size: 13px;
+  }
+  .modal-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+  }
 
   .settings-list { display: flex; flex-direction: column; }
   .settings-row {
@@ -502,6 +593,13 @@
     </div>
 
     <div class="tab-panel hidden" id="coachTab">
+      <div class="coach-toolbar">
+        <button class="btn" type="button" id="recordBtn">● Record</button>
+        <button class="btn hidden" type="button" id="downloadCsvBtn">Download CSV</button>
+        <span class="record-status hidden" id="recordStatus"></span>
+        <button class="btn" type="button" id="heatmapBtn">Heatmap</button>
+      </div>
+
       <div class="coach-layout">
         <div class="coach-field-col">
           <div class="card">
@@ -571,6 +669,44 @@
           </div>
         </div>
         <button class="btn" type="button" id="saveTerrainBtn">Save terrain</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-overlay hidden" id="recordModalOverlay">
+    <div class="modal">
+      <h3 class="modal-title">Start Recording</h3>
+
+      <div class="modal-field">
+        <label class="modal-radio-row">
+          <input type="radio" name="recordScope" value="all" checked /> All players
+        </label>
+        <label class="modal-radio-row">
+          <input type="radio" name="recordScope" value="pick" /> Pick players
+        </label>
+      </div>
+
+      <div id="recordPlayerList" class="modal-player-list hidden"></div>
+
+      <div class="modal-field">
+        <label class="modal-label" for="recordFilenameInput">CSV file name</label>
+        <input type="text" class="modal-text-input" id="recordFilenameInput" placeholder="recording.csv" />
+      </div>
+
+      <div class="modal-actions">
+        <button class="btn" type="button" id="recordCancelBtn">Cancel</button>
+        <button class="btn btn-primary" type="button" id="recordStartBtn">Start Recording</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-overlay hidden" id="heatmapModalOverlay">
+    <div class="modal">
+      <h3 class="modal-title">Generate Heatmap</h3>
+      <div id="heatmapPlayerList" class="modal-player-list"></div>
+      <div class="modal-actions">
+        <button class="btn" type="button" id="heatmapCancelBtn">Cancel</button>
+        <button class="btn btn-primary" type="button" id="heatmapGenerateBtn">Generate</button>
       </div>
     </div>
   </div>
@@ -1179,6 +1315,7 @@ let terrainCorners = loadTerrainCorners();
 const coachFieldCanvas = document.getElementById('coachFieldCanvas');
 const coachFieldCtx = coachFieldCanvas.getContext('2d');
 const fieldPlayers = new Map(); // device key -> { lat, lon, label }
+const positionHistory = new Map(); // device key -> [{lat, lon}, ...] for the whole session, used by the heatmap
 
 function metersPerDegree(lat0) {
   return { lat: 110574, lon: 111320 * Math.cos((lat0 * Math.PI) / 180) };
@@ -1395,6 +1532,84 @@ function drawPitchMarkings(ctx, toScreen, box, sport) {
   ctx.restore();
 }
 
+// Blue -> green -> yellow -> red heat ramp, indexed by density in [0,1].
+function heatColor(t) {
+  const stops = [
+    [0.00, [37, 99, 235]],
+    [0.35, [16, 185, 129]],
+    [0.65, [250, 204, 21]],
+    [1.00, [220, 38, 38]],
+  ];
+  for (let i = 0; i < stops.length - 1; i++) {
+    const [t0, c0] = stops[i];
+    const [t1, c1] = stops[i + 1];
+    if (t <= t1) {
+      const f = t1 > t0 ? (t - t0) / (t1 - t0) : 0;
+      return [
+        Math.round(c0[0] + (c1[0] - c0[0]) * f),
+        Math.round(c0[1] + (c1[1] - c0[1]) * f),
+        Math.round(c0[2] + (c1[2] - c0[2]) * f),
+      ];
+    }
+  }
+  return stops[stops.length - 1][1];
+}
+
+let heatmapPlayerKey = null; // device key whose heatmap is currently shown, or null for live view
+
+// Rebuilding this from scratch (radial-gradient blob per point, then a full-canvas
+// alpha->color remap) is O(history length + pixel count) -- cheap for one redraw, but
+// renderCoachField can fire many times a second while live data streams in. Caching by
+// (player, point count, canvas size) means it only actually rebuilds when the selected
+// player's own history grew or the canvas resized, not on every unrelated player's fix.
+const heatmapCache = { key: null, count: 0, w: 0, h: 0, canvas: null };
+
+function getHeatmapBitmap(key, transform, toScreen, rectW, rectH, dpr) {
+  const history = positionHistory.get(key) || [];
+  if (
+    heatmapCache.key === key && heatmapCache.count === history.length &&
+    heatmapCache.w === rectW && heatmapCache.h === rectH && heatmapCache.canvas
+  ) {
+    return heatmapCache.canvas;
+  }
+
+  const off = document.createElement('canvas');
+  off.width = Math.max(1, rectW * dpr);
+  off.height = Math.max(1, rectH * dpr);
+  const offCtx = off.getContext('2d');
+  offCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  const radius = 22;
+  history.forEach((pos) => {
+    const s = toScreen(transform.project(pos.lat, pos.lon));
+    const grad = offCtx.createRadialGradient(s.x, s.y, 0, s.x, s.y, radius);
+    grad.addColorStop(0, 'rgba(0,0,0,0.35)');
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    offCtx.fillStyle = grad;
+    offCtx.beginPath();
+    offCtx.arc(s.x, s.y, radius, 0, Math.PI * 2);
+    offCtx.fill();
+  });
+
+  const imgData = offCtx.getImageData(0, 0, off.width, off.height);
+  const data = imgData.data;
+  for (let i = 0; i < data.length; i += 4) {
+    const a = data[i + 3];
+    if (a === 0) continue;
+    const [r, g, b] = heatColor(Math.min(a / 255, 1));
+    data[i] = r; data[i + 1] = g; data[i + 2] = b;
+    data[i + 3] = Math.min(255, a + 60);
+  }
+  offCtx.putImageData(imgData, 0, 0);
+
+  heatmapCache.key = key;
+  heatmapCache.count = history.length;
+  heatmapCache.w = rectW;
+  heatmapCache.h = rectH;
+  heatmapCache.canvas = off;
+  return off;
+}
+
 function renderCoachField() {
   const rect = coachFieldCanvas.getBoundingClientRect();
   if (rect.width === 0 || rect.height === 0) return; // hidden tab -- redrawn on tab switch instead
@@ -1455,6 +1670,15 @@ function renderCoachField() {
   coachFieldCtx.clip(); // fieldPts is already the fitted rectangle, so this is a no-op except for rounding
   drawPitchMarkings(coachFieldCtx, toScreen, fieldBox, fieldSport);
   coachFieldCtx.restore();
+
+  if (heatmapPlayerKey) {
+    const bmp = getHeatmapBitmap(heatmapPlayerKey, transform, toScreen, rect.width, rect.height, dpr);
+    coachFieldCtx.save();
+    coachFieldCtx.globalAlpha = 0.85;
+    coachFieldCtx.drawImage(bmp, 0, 0, bmp.width, bmp.height, 0, 0, rect.width, rect.height);
+    coachFieldCtx.restore();
+    return;
+  }
 
   playerPts.forEach((p) => {
     const s = toScreen(p);
@@ -1631,6 +1855,185 @@ document.getElementById('clearSettingsBtn').addEventListener('click', () => {
   renderCoachField();
 });
 
+// ---- Coach View: record a per-timestamp-per-player CSV of live stats ----
+let recording = false;
+let recordRows = [];
+let recordPlayers = null; // null = all players, else Set of device keys
+let recordFilename = 'recording.csv';
+
+const recordBtn = document.getElementById('recordBtn');
+const downloadCsvBtn = document.getElementById('downloadCsvBtn');
+const recordStatusEl = document.getElementById('recordStatus');
+const recordModalOverlay = document.getElementById('recordModalOverlay');
+const recordPlayerList = document.getElementById('recordPlayerList');
+const recordFilenameInput = document.getElementById('recordFilenameInput');
+
+function recordPlayerLabel(meta) {
+  const custom = customNames[meta.boardPeerKey];
+  const deviceName = nameByBoardPeer.get(meta.boardPeerKey) ?? null;
+  return custom ?? deviceName ?? `Peer ${meta.peerId} (${meta.board})`;
+}
+
+function openRecordModal() {
+  recordPlayerList.innerHTML = '';
+  if (deviceMeta.size === 0) {
+    recordPlayerList.innerHTML = '<div class="modal-label">No players detected yet.</div>';
+  }
+  for (const [key, meta] of deviceMeta) {
+    const row = document.createElement('label');
+    row.className = 'modal-player-row';
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.value = key;
+    checkbox.checked = true;
+    row.appendChild(checkbox);
+    row.appendChild(document.createTextNode(recordPlayerLabel(meta)));
+    recordPlayerList.appendChild(row);
+  }
+
+  document.querySelector('input[name="recordScope"][value="all"]').checked = true;
+  recordPlayerList.classList.add('hidden');
+  recordFilenameInput.value = `recording-${new Date().toISOString().slice(0, 10)}.csv`;
+  recordModalOverlay.classList.remove('hidden');
+}
+
+function closeRecordModal() {
+  recordModalOverlay.classList.add('hidden');
+}
+
+document.querySelectorAll('input[name="recordScope"]').forEach((radio) => {
+  radio.addEventListener('change', () => {
+    const picked = document.querySelector('input[name="recordScope"]:checked').value;
+    recordPlayerList.classList.toggle('hidden', picked !== 'pick');
+  });
+});
+
+document.getElementById('recordCancelBtn').addEventListener('click', closeRecordModal);
+
+document.getElementById('recordStartBtn').addEventListener('click', () => {
+  const scope = document.querySelector('input[name="recordScope"]:checked').value;
+  if (scope === 'all') {
+    recordPlayers = null;
+  } else {
+    const checked = [...recordPlayerList.querySelectorAll('input[type=checkbox]:checked')].map((c) => c.value);
+    if (checked.length === 0) {
+      window.alert('Pick at least one player, or choose "All players".');
+      return;
+    }
+    recordPlayers = new Set(checked);
+  }
+
+  const rawName = recordFilenameInput.value.trim() || 'recording.csv';
+  recordFilename = rawName.toLowerCase().endsWith('.csv') ? rawName : `${rawName}.csv`;
+
+  recordRows = [];
+  recording = true;
+  closeRecordModal();
+
+  recordBtn.textContent = '■ Stop Recording';
+  recordBtn.classList.add('recording');
+  downloadCsvBtn.classList.add('hidden');
+  recordStatusEl.classList.remove('hidden');
+  recordStatusEl.textContent = '● Recording — 0 samples';
+});
+
+recordBtn.addEventListener('click', () => {
+  if (recording) {
+    recording = false;
+    recordBtn.textContent = '● Record';
+    recordBtn.classList.remove('recording');
+    recordStatusEl.classList.add('hidden');
+    if (recordRows.length) downloadCsvBtn.classList.remove('hidden');
+  } else {
+    openRecordModal();
+  }
+});
+
+const RECORD_COLUMNS = ['timestamp_iso', 'timestamp_ms', 'player', 'number', 'position', 'lat', 'lon', 'speed_mps', 'state', 'distance_m'];
+
+function csvEscape(value) {
+  const s = String(value ?? '');
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+function buildCsv(rows) {
+  const lines = rows.map((row) => RECORD_COLUMNS.map((col) => csvEscape(row[col])).join(','));
+  return [RECORD_COLUMNS.join(','), ...lines].join('\n');
+}
+
+downloadCsvBtn.addEventListener('click', () => {
+  const blob = new Blob([buildCsv(recordRows)], { type: 'text/csv' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = recordFilename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+});
+
+// ---- Coach View: per-player heatmap of the session's position history ----
+const heatmapBtn = document.getElementById('heatmapBtn');
+const heatmapModalOverlay = document.getElementById('heatmapModalOverlay');
+const heatmapPlayerList = document.getElementById('heatmapPlayerList');
+
+function openHeatmapModal() {
+  heatmapPlayerList.innerHTML = '';
+  if (deviceMeta.size === 0) {
+    heatmapPlayerList.innerHTML = '<div class="modal-label">No players detected yet.</div>';
+  }
+  let first = true;
+  for (const [key, meta] of deviceMeta) {
+    const row = document.createElement('label');
+    row.className = 'modal-player-row';
+    const radio = document.createElement('input');
+    radio.type = 'radio';
+    radio.name = 'heatmapPlayer';
+    radio.value = key;
+    radio.checked = first;
+    first = false;
+    row.appendChild(radio);
+    row.appendChild(document.createTextNode(recordPlayerLabel(meta)));
+    heatmapPlayerList.appendChild(row);
+  }
+  heatmapModalOverlay.classList.remove('hidden');
+}
+
+function closeHeatmapModal() {
+  heatmapModalOverlay.classList.add('hidden');
+}
+
+heatmapBtn.addEventListener('click', () => {
+  if (heatmapPlayerKey) {
+    heatmapPlayerKey = null;
+    heatmapBtn.textContent = 'Heatmap';
+    heatmapBtn.classList.remove('recording');
+    renderCoachField();
+  } else {
+    openHeatmapModal();
+  }
+});
+
+document.getElementById('heatmapCancelBtn').addEventListener('click', closeHeatmapModal);
+document.getElementById('heatmapGenerateBtn').addEventListener('click', () => {
+  const picked = document.querySelector('input[name="heatmapPlayer"]:checked');
+  if (!picked) {
+    window.alert('Pick a player first.');
+    return;
+  }
+  const key = picked.value;
+  if (!(positionHistory.get(key) || []).length) {
+    window.alert('No position data recorded for this player yet.');
+    return;
+  }
+  heatmapPlayerKey = key;
+  heatmapBtn.textContent = 'Clear Heatmap';
+  heatmapBtn.classList.add('recording');
+  closeHeatmapModal();
+  renderCoachField();
+});
+
 function handleData(msg) {
   const d = msg.data;
   const peerId = d.peer ?? 0;
@@ -1687,6 +2090,8 @@ function handleData(msg) {
       number: playerNumbers[boardPeerKey] ?? null,
       position: playerPositions[boardPeerKey] ?? null,
     });
+    if (!positionHistory.has(key)) positionHistory.set(key, []);
+    positionHistory.get(key).push({ lat: d.lat, lon: d.lon });
     renderCoachField();
 
     if (peer.lastFix) {
@@ -1697,6 +2102,22 @@ function handleData(msg) {
   }
 
   peer.pendingRaw = JSON.stringify(d, null, 2);
+
+  if (recording && (recordPlayers === null || recordPlayers.has(key))) {
+    recordRows.push({
+      timestamp_iso: new Date(msg.ts).toISOString(),
+      timestamp_ms: msg.ts,
+      player: customNames[boardPeerKey] ?? name ?? `peer ${peerId}`,
+      number: playerNumbers[boardPeerKey] ?? '',
+      position: playerPositions[boardPeerKey] ?? '',
+      lat: typeof d.lat === 'number' ? d.lat : '',
+      lon: typeof d.lon === 'number' ? d.lon : '',
+      speed_mps: typeof d.speed === 'number' ? d.speed.toFixed(2) : '',
+      state: peer.speedState,
+      distance_m: peer.distanceMeters.toFixed(1),
+    });
+    recordStatusEl.textContent = `● Recording — ${recordRows.length} samples`;
+  }
 }
 
 function connect() {

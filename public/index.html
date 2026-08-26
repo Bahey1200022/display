@@ -147,6 +147,31 @@
   }
   .chart-wrap { height: 260px; }
   #sharedMap { height: 360px; }
+  #terrainMap { height: 300px; }
+  #coachFieldWrap {
+    height: 65vh;
+    min-height: 420px;
+    max-height: 720px;
+    border-radius: 8px;
+    overflow: hidden;
+    border: 1px solid var(--border-hairline);
+  }
+  #coachFieldCanvas { width: 100%; height: 100%; display: block; }
+
+  .terrain-pin-inner {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: var(--series-1);
+    color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    font-weight: 700;
+    border: 2px solid var(--surface-1);
+    box-shadow: 0 1px 3px rgba(0,0,0,0.3);
+  }
 
   .stat-grid {
     display: grid;
@@ -201,6 +226,127 @@
   }
   .peer-section:first-child .peer-title { border-top: none; padding-top: 0; }
 
+  .tabs {
+    display: flex;
+    gap: 4px;
+    margin-bottom: 16px;
+    border-bottom: 1px solid var(--border-hairline);
+  }
+  .tab-btn {
+    appearance: none;
+    background: none;
+    border: none;
+    padding: 8px 14px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    cursor: pointer;
+    border-bottom: 2px solid transparent;
+  }
+  .tab-btn.active {
+    color: var(--text-primary);
+    border-bottom-color: var(--series-1);
+  }
+
+  .coach-list { display: flex; flex-direction: column; }
+  .coach-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--border-hairline);
+  }
+  .coach-row:last-child { border-bottom: none; }
+  .coach-name {
+    font-size: 14px;
+    font-weight: 600;
+    flex: 1;
+  }
+  .coach-metrics {
+    display: flex;
+    gap: 18px;
+  }
+  .coach-speed,
+  .coach-distance {
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-secondary);
+    min-width: 80px;
+    text-align: right;
+  }
+  .btn {
+    appearance: none;
+    border: 1px solid var(--border-hairline);
+    background: var(--surface-1);
+    color: var(--text-primary);
+    border-radius: 6px;
+    padding: 6px 10px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .btn:hover { border-color: var(--axis-line); }
+
+  .settings-list { display: flex; flex-direction: column; }
+  .settings-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--border-hairline);
+  }
+  .settings-row:last-child { border-bottom: none; }
+  .settings-row-label {
+    font-size: 13px;
+    color: var(--text-secondary);
+    flex: 1;
+  }
+  .settings-name-input {
+    flex: 1;
+    max-width: 220px;
+    padding: 6px 10px;
+    border: 1px solid var(--border-hairline);
+    border-radius: 6px;
+    background: var(--page-plane);
+    color: var(--text-primary);
+    font-size: 13px;
+  }
+
+  .field-sport-select {
+    padding: 6px 10px;
+    border: 1px solid var(--border-hairline);
+    border-radius: 6px;
+    background: var(--page-plane);
+    color: var(--text-primary);
+    font-size: 12px;
+    cursor: pointer;
+  }
+
+  .terrain-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+  .terrain-corner-label {
+    font-size: 11px;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    margin-bottom: 6px;
+  }
+  .terrain-corner input {
+    width: 100%;
+    padding: 6px 10px;
+    border: 1px solid var(--border-hairline);
+    border-radius: 6px;
+    background: var(--page-plane);
+    color: var(--text-primary);
+    font-size: 13px;
+    margin-bottom: 6px;
+  }
+
   .hidden { display: none; }
   .mapWrap { border-radius: 8px; overflow: hidden; }
   .mapWrap .leaflet-popup-content-wrapper,
@@ -221,14 +367,89 @@
       <div class="status"><span class="dot" id="statusDot"></span><span id="statusText">Connecting…</span></div>
     </header>
 
-    <div class="card mapCard hidden" id="mapCard">
-      <div class="card-head">
-        <div class="card-title">Location</div>
-      </div>
-      <div class="chart-wrap mapWrap" id="sharedMap"></div>
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="dashboard" type="button">Dashboard</button>
+      <button class="tab-btn" data-tab="coach" type="button">Coach View</button>
+      <button class="tab-btn" data-tab="settings" type="button">Settings</button>
     </div>
 
-    <div id="peers"></div>
+    <div class="tab-panel" id="dashboardTab">
+      <div class="card mapCard hidden" id="mapCard">
+        <div class="card-head">
+          <div class="card-title">Location</div>
+        </div>
+        <div class="chart-wrap mapWrap" id="sharedMap"></div>
+      </div>
+
+      <div id="peers"></div>
+    </div>
+
+    <div class="tab-panel hidden" id="coachTab">
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title">Field map</div>
+          <select id="fieldSportSelect" class="field-sport-select">
+            <option value="none">No lines</option>
+            <option value="football">Football</option>
+            <option value="rugby">Rugby</option>
+          </select>
+        </div>
+        <div class="chart-wrap" id="coachFieldWrap">
+          <canvas id="coachFieldCanvas"></canvas>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title">Player stats</div>
+        </div>
+        <div id="coachList" class="coach-list"></div>
+      </div>
+    </div>
+
+    <div class="tab-panel hidden" id="settingsTab">
+      <div style="display:flex; justify-content:flex-end; margin-bottom:12px;">
+        <button class="btn" type="button" id="clearSettingsBtn">Clear settings</button>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title">Player names</div>
+        </div>
+        <div id="settingsList" class="settings-list"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title">Terrain corners</div>
+        </div>
+        <div class="sub" style="margin-bottom:10px;">Click the map to drop the next corner pin, or drag a pin to fine-tune it.</div>
+        <div class="chart-wrap mapWrap" id="terrainMap" style="margin-bottom:14px;"></div>
+        <div class="terrain-grid" id="terrainGrid">
+          <div class="terrain-corner">
+            <div class="terrain-corner-label">Corner 1</div>
+            <input type="number" step="any" id="terrainLat1" placeholder="Latitude" />
+            <input type="number" step="any" id="terrainLon1" placeholder="Longitude" />
+          </div>
+          <div class="terrain-corner">
+            <div class="terrain-corner-label">Corner 2</div>
+            <input type="number" step="any" id="terrainLat2" placeholder="Latitude" />
+            <input type="number" step="any" id="terrainLon2" placeholder="Longitude" />
+          </div>
+          <div class="terrain-corner">
+            <div class="terrain-corner-label">Corner 3</div>
+            <input type="number" step="any" id="terrainLat3" placeholder="Latitude" />
+            <input type="number" step="any" id="terrainLon3" placeholder="Longitude" />
+          </div>
+          <div class="terrain-corner">
+            <div class="terrain-corner-label">Corner 4</div>
+            <input type="number" step="any" id="terrainLat4" placeholder="Latitude" />
+            <input type="number" step="any" id="terrainLon4" placeholder="Longitude" />
+          </div>
+        </div>
+        <button class="btn" type="button" id="saveTerrainBtn">Save terrain</button>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -276,6 +497,23 @@
       <pre class="rawMsg">–</pre>
     </details>
   </section>
+</template>
+
+<template id="coachRowTemplate">
+  <div class="coach-row">
+    <div class="coach-name"></div>
+    <div class="coach-metrics">
+      <div class="coach-speed">–</div>
+      <div class="coach-distance">–</div>
+    </div>
+  </div>
+</template>
+
+<template id="settingsRowTemplate">
+  <div class="settings-row">
+    <div class="settings-row-label"></div>
+    <input type="text" class="settings-name-input" placeholder="Player name" />
+  </div>
 </template>
 
 <script>
@@ -362,10 +600,129 @@ const peersContainer = document.getElementById('peers');
 const peerTemplate = document.getElementById('peerTemplate');
 const peers = new Map(); // device key -> { el, accelChart, gyroChart, t0, ... }
 const nameByBoardPeer = new Map(); // "board:peerId" -> last known name, survives a brief reconnect that omits it
+const deviceMeta = new Map(); // device key -> { boardPeerKey, peerId, board }, so a bulk action (Clear settings) can refresh every known device's labels
+
+const CUSTOM_NAME_STORAGE_KEY = 'coachCustomNames';
+function loadCustomNames() {
+  try { return JSON.parse(localStorage.getItem(CUSTOM_NAME_STORAGE_KEY)) || {}; } catch { return {}; }
+}
+function saveCustomNames(map) {
+  try { localStorage.setItem(CUSTOM_NAME_STORAGE_KEY, JSON.stringify(map)); } catch {}
+}
+const customNames = loadCustomNames(); // "board:peerId" -> coach-assigned name
+
+const coachList = document.getElementById('coachList');
+const coachRowTemplate = document.getElementById('coachRowTemplate');
+const coachRows = new Map(); // device key -> { el }
+
+function coachLabel(boardPeerKey, peerId, board, deviceName) {
+  return customNames[boardPeerKey] ?? deviceName ?? `Peer ${peerId} (${board})`;
+}
+
+function updateCoachLabel(key, boardPeerKey, peerId, board) {
+  const row = coachRows.get(key);
+  if (!row) return;
+  const deviceName = nameByBoardPeer.get(boardPeerKey) ?? null;
+  row.el.querySelector('.coach-name').textContent = coachLabel(boardPeerKey, peerId, board, deviceName);
+}
+
+function getOrCreateCoachRow(key, boardPeerKey, peerId, board) {
+  if (coachRows.has(key)) return coachRows.get(key);
+
+  const fragment = coachRowTemplate.content.cloneNode(true);
+  const el = fragment.querySelector('.coach-row');
+  coachList.appendChild(fragment);
+
+  const row = { el };
+  coachRows.set(key, row);
+  updateCoachLabel(key, boardPeerKey, peerId, board);
+  return row;
+}
+
+// Settings tab lets a coach type in a player name per peripheral, overriding the
+// device-reported name everywhere it's shown (dashboard section title, coach view row).
+const settingsList = document.getElementById('settingsList');
+const settingsRowTemplate = document.getElementById('settingsRowTemplate');
+const settingsRows = new Map(); // device key -> { el, labelEl, input }
+
+function settingsRowLabelText(peerId, board, deviceName) {
+  return deviceName ? `${deviceName} — peer ${peerId} (${board})` : `Peer ${peerId} (${board})`;
+}
+
+function refreshSettingsRowLabel(key, boardPeerKey, peerId, board) {
+  const row = settingsRows.get(key);
+  if (!row) return;
+  const deviceName = nameByBoardPeer.get(boardPeerKey) ?? null;
+  row.labelEl.textContent = settingsRowLabelText(peerId, board, deviceName);
+}
+
+function getOrCreateSettingsRow(key, boardPeerKey, peerId, board) {
+  if (settingsRows.has(key)) return settingsRows.get(key);
+
+  const fragment = settingsRowTemplate.content.cloneNode(true);
+  const el = fragment.querySelector('.settings-row');
+  const labelEl = el.querySelector('.settings-row-label');
+  const input = el.querySelector('.settings-name-input');
+  input.value = customNames[boardPeerKey] ?? '';
+  input.addEventListener('change', () => {
+    const trimmed = input.value.trim();
+    if (trimmed) customNames[boardPeerKey] = trimmed;
+    else delete customNames[boardPeerKey];
+    saveCustomNames(customNames);
+    refreshLabels(key, boardPeerKey, peerId, board);
+  });
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); input.blur(); }
+  });
+  settingsList.appendChild(fragment);
+
+  const row = { el, labelEl, input };
+  settingsRows.set(key, row);
+  refreshSettingsRowLabel(key, boardPeerKey, peerId, board);
+  return row;
+}
+
+// Player name (Settings tab) takes priority over the device-reported name everywhere.
+function peerTitleText(peerId, board, deviceName, boardPeerKey) {
+  const custom = customNames[boardPeerKey];
+  if (custom) return `${custom} (peer ${peerId} · ${board})`;
+  return deviceName ? `${deviceName} (peer ${peerId} · ${board})` : `Peer ${peerId} (${board})`;
+}
+
+function refreshPeerTitle(key, boardPeerKey, peerId, board) {
+  const peer = peers.get(key);
+  if (!peer) return;
+  const deviceName = nameByBoardPeer.get(boardPeerKey) ?? null;
+  peer.el.querySelector('.peer-title').textContent = peerTitleText(peerId, board, deviceName, boardPeerKey);
+}
+
+function refreshLabels(key, boardPeerKey, peerId, board) {
+  updateCoachLabel(key, boardPeerKey, peerId, board);
+  refreshPeerTitle(key, boardPeerKey, peerId, board);
+  refreshSettingsRowLabel(key, boardPeerKey, peerId, board);
+}
 
 function boardFromTopic(topic) {
   const match = topic.match(/\/board\/([^/]+)\//);
   return match ? match[1] : topic;
+}
+
+// Great-circle distance between two GPS fixes, summed across fixes to get distance
+// covered. Consecutive raw fixes at rest still carry a little GPS jitter, but that's
+// sub-meter noise -- not worth filtering out for a coaching view.
+function haversineMeters(lat1, lon1, lat2, lon2) {
+  const R = 6371000;
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function formatDistance(meters) {
+  return meters < 1000 ? `${meters.toFixed(0)} m` : `${(meters / 1000).toFixed(2)} km`;
 }
 
 // Peer numbers are assigned per-board and collide across boards (e.g. "test" board's
@@ -376,9 +733,7 @@ function getOrCreatePeer(key, peerId, board, name) {
 
   const fragment = peerTemplate.content.cloneNode(true);
   const el = fragment.querySelector('.peer-section');
-  el.querySelector('.peer-title').textContent = name
-    ? `${name} (peer ${peerId} · ${board})`
-    : `Peer ${peerId} (${board})`;
+  el.querySelector('.peer-title').textContent = peerTitleText(peerId, board, name, `${board}:${peerId}`);
   peersContainer.appendChild(fragment);
 
   const peer = {
@@ -387,6 +742,8 @@ function getOrCreatePeer(key, peerId, board, name) {
     lastT: null,
     lastReceiptMs: null,
     pendingRaw: null,
+    lastFix: null,
+    distanceMeters: 0,
     rateTimestamps: [],
     filtered: {},
     filteredT: null,
@@ -553,38 +910,500 @@ function setStat(el, className, value) {
   el.querySelector('.' + className).textContent = value;
 }
 
-const sharedMap = { map: null, markers: new Map() }; // device key -> L.marker
+function makeMapState() {
+  return { map: null, markers: new Map(), terrainLayer: null }; // device key -> L.marker
+}
+const sharedMap = makeMapState();
 
-function ensureSharedMap(lat, lon) {
-  if (sharedMap.map) return sharedMap.map;
-  document.getElementById('mapCard').classList.remove('hidden');
-  sharedMap.map = L.map('sharedMap').setView([lat, lon], 16);
+function ensureMapState(state, containerId, cardId, lat, lon) {
+  if (state.map) return state.map;
+  if (cardId) document.getElementById(cardId).classList.remove('hidden');
+  state.map = L.map(containerId).setView([lat, lon], 16);
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
     attribution: '&copy; OpenStreetMap contributors',
     maxZoom: 19,
-  }).addTo(sharedMap.map);
-  sharedMap.map.invalidateSize();
-  return sharedMap.map;
+  }).addTo(state.map);
+  state.map.invalidateSize();
+  return state.map;
 }
 
-function updateSharedMarker(key, label, lat, lon, d) {
-  const map = ensureSharedMap(lat, lon);
+function updateMarkerOnState(state, containerId, cardId, key, label, lat, lon, d) {
+  const map = ensureMapState(state, containerId, cardId, lat, lon);
 
-  let marker = sharedMap.markers.get(key);
+  let marker = state.markers.get(key);
   if (!marker) {
     marker = L.marker([lat, lon]).addTo(map).bindTooltip(label, { permanent: true, direction: 'top' });
-    sharedMap.markers.set(key, marker);
+    state.markers.set(key, marker);
   }
   marker.setLatLng([lat, lon]);
   marker.bindPopup(`${label} — speed ${d.speed?.toFixed(2) ?? '–'} m/s · heading ${d.heading?.toFixed(1) ?? '–'}°`);
 
-  if (sharedMap.markers.size === 1) {
+  // Once a terrain polygon is set, that defines the fixed field view -- don't let
+  // incoming player positions keep re-fitting/zooming the map away from it.
+  if (state.terrainLayer) return;
+  if (state.markers.size === 1) {
     map.setView([lat, lon], map.getZoom() < 5 ? 16 : map.getZoom());
   } else {
-    const bounds = L.latLngBounds([...sharedMap.markers.values()].map((m) => m.getLatLng()));
+    const bounds = L.latLngBounds([...state.markers.values()].map((m) => m.getLatLng()));
     map.fitBounds(bounds, { padding: [40, 40], maxZoom: 17 });
   }
 }
+
+function updateSharedMarker(key, label, lat, lon, d) {
+  updateMarkerOnState(sharedMap, 'sharedMap', 'mapCard', key, label, lat, lon, d);
+}
+
+// Settings tab: four terrain corners define the field boundary drawn on the Coach
+// View map. Persisted so a coach doesn't have to re-enter them every session.
+const TERRAIN_STORAGE_KEY = 'coachTerrainCorners';
+function loadTerrainCorners() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(TERRAIN_STORAGE_KEY));
+    return Array.isArray(parsed) && parsed.length === 4 ? parsed : [null, null, null, null];
+  } catch { return [null, null, null, null]; }
+}
+function saveTerrainCorners(corners) {
+  try { localStorage.setItem(TERRAIN_STORAGE_KEY, JSON.stringify(corners)); } catch {}
+}
+let terrainCorners = loadTerrainCorners();
+
+// Coach View field: a schematic (non-geographic) plot rather than a real map, so the
+// field's long edge can always be drawn left-to-right regardless of which way it
+// actually points on the compass -- a real map tile layer can't be rotated like that
+// without breaking drag/zoom interaction.
+const coachFieldCanvas = document.getElementById('coachFieldCanvas');
+const coachFieldCtx = coachFieldCanvas.getContext('2d');
+const fieldPlayers = new Map(); // device key -> { lat, lon, label }
+
+function metersPerDegree(lat0) {
+  return { lat: 110574, lon: 111320 * Math.cos((lat0 * Math.PI) / 180) };
+}
+
+// Builds lat/lon -> rotated local-meters transform: flattens to a local x/y plane
+// around the corners' centroid, then rotates so the polygon's longest edge lies
+// along the x-axis (i.e. renders horizontally no matter its true bearing).
+function fieldTransform(corners) {
+  const valid = corners.filter((c) => c && Number.isFinite(c.lat) && Number.isFinite(c.lon));
+  if (valid.length < 3) return null;
+
+  const lat0 = valid.reduce((s, c) => s + c.lat, 0) / valid.length;
+  const lon0 = valid.reduce((s, c) => s + c.lon, 0) / valid.length;
+  const mpd = metersPerDegree(lat0);
+  const toLocal = (lat, lon) => ({ x: (lon - lon0) * mpd.lon, y: (lat - lat0) * mpd.lat });
+
+  const localCorners = valid.map((c) => toLocal(c.lat, c.lon));
+  let longest = { len: -1, dx: 1, dy: 0 };
+  for (let i = 0; i < localCorners.length; i++) {
+    const a = localCorners[i];
+    const b = localCorners[(i + 1) % localCorners.length];
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len = Math.hypot(dx, dy);
+    if (len > longest.len) longest = { len, dx, dy };
+  }
+  const theta = Math.atan2(longest.dy, longest.dx);
+  const cosT = Math.cos(theta);
+  const sinT = Math.sin(theta);
+  const rotate = (p) => ({ x: p.x * cosT + p.y * sinT, y: -p.x * sinT + p.y * cosT });
+
+  return { project: (lat, lon) => rotate(toLocal(lat, lon)), corners: valid };
+}
+
+const FIELD_SPORT_STORAGE_KEY = 'coachFieldSport';
+function loadFieldSport() {
+  try { return localStorage.getItem(FIELD_SPORT_STORAGE_KEY) || 'none'; } catch { return 'none'; }
+}
+function saveFieldSport(sport) {
+  try { localStorage.setItem(FIELD_SPORT_STORAGE_KEY, sport); } catch {}
+}
+let fieldSport = loadFieldSport();
+const fieldSportSelect = document.getElementById('fieldSportSelect');
+fieldSportSelect.value = fieldSport;
+fieldSportSelect.addEventListener('change', () => {
+  fieldSport = fieldSportSelect.value;
+  saveFieldSport(fieldSport);
+  renderCoachField();
+});
+
+function drawFieldLine(ctx, toScreen, x1, y1, x2, y2, dashed) {
+  const a = toScreen({ x: x1, y: y1 });
+  const b = toScreen({ x: x2, y: y2 });
+  ctx.beginPath();
+  ctx.setLineDash(dashed ? [6, 6] : []);
+  ctx.moveTo(a.x, a.y);
+  ctx.lineTo(b.x, b.y);
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+function drawFieldRect(ctx, toScreen, x1, y1, x2, y2) {
+  const pts = [
+    toScreen({ x: x1, y: y1 }),
+    toScreen({ x: x2, y: y1 }),
+    toScreen({ x: x2, y: y2 }),
+    toScreen({ x: x1, y: y2 }),
+  ];
+  ctx.beginPath();
+  pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+  ctx.closePath();
+  ctx.stroke();
+}
+
+function permutations(arr) {
+  if (arr.length <= 1) return [arr];
+  const result = [];
+  arr.forEach((el, i) => {
+    const rest = arr.slice(0, i).concat(arr.slice(i + 1));
+    permutations(rest).forEach((p) => result.push([el, ...p]));
+  });
+  return result;
+}
+
+// Real corners are rarely an axis-aligned rectangle (imprecise pin placement, or the
+// field genuinely isn't square) -- find which corner plays which role (near minX/minY,
+// maxX/minY, maxX/maxY, minX/maxY) by brute-force over all 24 orderings of 4 points,
+// picking whichever assignment sits closest to the ideal rectangle overall.
+function assignQuadCorners(pts, box) {
+  const archetypes = [
+    { x: box.minX, y: box.minY },
+    { x: box.maxX, y: box.minY },
+    { x: box.maxX, y: box.maxY },
+    { x: box.minX, y: box.maxY },
+  ];
+  let best = null;
+  let bestCost = Infinity;
+  for (const perm of permutations([0, 1, 2, 3])) {
+    let cost = 0;
+    for (let i = 0; i < 4; i++) {
+      const p = pts[perm[i]];
+      const a = archetypes[i];
+      cost += (p.x - a.x) ** 2 + (p.y - a.y) ** 2;
+    }
+    if (cost < bestCost) { bestCost = cost; best = perm; }
+  }
+  return best.map((i) => pts[i]);
+}
+
+function pointDist(a, b) {
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+// The 4 picked corners are rarely an exact rectangle -- GPS/pin placement error means
+// opposite sides come out slightly different lengths and corners aren't quite square.
+// Rather than drawing that noisy quad directly (or warping markings to match its
+// imperfections), fit the best true rectangle to it: identify which corner plays which
+// role (assignQuadCorners), average each pair of opposite sides for the rectangle's
+// width/height, and center it on the 4 corners' centroid. Opposite sides are then
+// exactly equal by construction.
+function fitRectangleToQuad(pts) {
+  const xs = pts.map((p) => p.x);
+  const ys = pts.map((p) => p.y);
+  const roughBox = { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
+  const [tl, tr, br, bl] = assignQuadCorners(pts, roughBox);
+
+  const width = (pointDist(tl, tr) + pointDist(bl, br)) / 2;
+  const height = (pointDist(tl, bl) + pointDist(tr, br)) / 2;
+  const cx = (tl.x + tr.x + br.x + bl.x) / 4;
+  const cy = (tl.y + tr.y + br.y + bl.y) / 4;
+
+  const box = { minX: cx - width / 2, maxX: cx + width / 2, minY: cy - height / 2, maxY: cy + height / 2 };
+  const corners = [
+    { x: box.minX, y: box.minY },
+    { x: box.maxX, y: box.minY },
+    { x: box.maxX, y: box.maxY },
+    { x: box.minX, y: box.maxY },
+  ];
+  return { corners, box };
+}
+
+// Markings are drawn as fractions of the field's bounding box rather than real sport
+// dimensions -- box is already a fitted true rectangle (see fitRectangleToQuad), so
+// plain box fractions here always come out square.
+function drawPitchMarkings(ctx, toScreen, box, sport) {
+  if (sport === 'none') return;
+  const { minX, maxX, minY, maxY } = box;
+  const W = maxX - minX;
+  const H = maxY - minY;
+  const cx = (minX + maxX) / 2;
+  const cy = (minY + maxY) / 2;
+  const ends = [
+    { x: minX, inward: 1, outward: -1 },
+    { x: maxX, inward: -1, outward: 1 },
+  ];
+
+  ctx.save();
+  ctx.strokeStyle = cssVar('--axis-line');
+  ctx.fillStyle = cssVar('--axis-line');
+  ctx.lineWidth = 1.5;
+
+  if (sport === 'football') {
+    drawFieldLine(ctx, toScreen, cx, minY, cx, maxY, false);
+
+    const r = Math.min(W, H) * 0.14;
+    const pts = [];
+    for (let i = 0; i <= 48; i++) {
+      const a = (i / 48) * Math.PI * 2;
+      pts.push(toScreen({ x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r }));
+    }
+    ctx.beginPath();
+    pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+    ctx.stroke();
+
+    const centerSpot = toScreen({ x: cx, y: cy });
+    ctx.beginPath();
+    ctx.arc(centerSpot.x, centerSpot.y, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ends.forEach(({ x: endX, inward, outward }) => {
+      const boxW = W * 0.16, boxH = H * 0.6;
+      drawFieldRect(ctx, toScreen, endX, cy - boxH / 2, endX + inward * boxW, cy + boxH / 2);
+
+      const smallW = W * 0.055, smallH = H * 0.3;
+      drawFieldRect(ctx, toScreen, endX, cy - smallH / 2, endX + inward * smallW, cy + smallH / 2);
+
+      const spot = toScreen({ x: endX + inward * W * 0.11, y: cy });
+      ctx.beginPath();
+      ctx.arc(spot.x, spot.y, 2, 0, Math.PI * 2);
+      ctx.fill();
+
+      const goalH = H * 0.12, goalDepth = W * 0.02;
+      drawFieldRect(ctx, toScreen, endX, cy - goalH / 2, endX + outward * goalDepth, cy + goalH / 2);
+    });
+  } else if (sport === 'rugby') {
+    drawFieldLine(ctx, toScreen, cx, minY, cx, maxY, false);
+    [minX + W * 0.22, maxX - W * 0.22].forEach((x) => drawFieldLine(ctx, toScreen, x, minY, x, maxY, false));
+    [cx - W * 0.1, cx + W * 0.1].forEach((x) => drawFieldLine(ctx, toScreen, x, minY, x, maxY, true));
+
+    ends.forEach(({ x: endX, outward }) => {
+      const gap = H * 0.08;
+      const postLen = W * 0.02;
+      drawFieldLine(ctx, toScreen, endX, cy - gap / 2, endX + outward * postLen, cy - gap / 2, false);
+      drawFieldLine(ctx, toScreen, endX, cy + gap / 2, endX + outward * postLen, cy + gap / 2, false);
+      drawFieldLine(
+        ctx, toScreen,
+        endX + outward * postLen, cy - gap / 2,
+        endX + outward * postLen, cy + gap / 2,
+        false,
+      );
+    });
+  }
+  ctx.restore();
+}
+
+function renderCoachField() {
+  const rect = coachFieldCanvas.getBoundingClientRect();
+  if (rect.width === 0 || rect.height === 0) return; // hidden tab -- redrawn on tab switch instead
+  const dpr = window.devicePixelRatio || 1;
+  coachFieldCanvas.width = rect.width * dpr;
+  coachFieldCanvas.height = rect.height * dpr;
+  coachFieldCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  coachFieldCtx.clearRect(0, 0, rect.width, rect.height);
+
+  const transform = fieldTransform(terrainCorners);
+  if (!transform) {
+    coachFieldCtx.fillStyle = cssVar('--text-muted');
+    coachFieldCtx.font = '13px system-ui, sans-serif';
+    coachFieldCtx.textAlign = 'center';
+    coachFieldCtx.fillText('Set terrain corners in Settings to see the field', rect.width / 2, rect.height / 2);
+    return;
+  }
+
+  const rawFieldPts = transform.corners.map((c) => transform.project(c.lat, c.lon));
+  const fitted = fitRectangleToQuad(rawFieldPts);
+  const fieldPts = fitted.corners;
+  const fieldBox = fitted.box;
+  const playerPts = [...fieldPlayers.values()].map((p) => ({ ...transform.project(p.lat, p.lon), label: p.label }));
+
+  const allPts = fieldPts.concat(playerPts);
+  const xs = allPts.map((p) => p.x);
+  const ys = allPts.map((p) => p.y);
+  const minX = Math.min(...xs), maxX = Math.max(...xs);
+  const minY = Math.min(...ys), maxY = Math.max(...ys);
+  const pad = 30;
+  const spanX = Math.max(maxX - minX, 1);
+  const spanY = Math.max(maxY - minY, 1);
+  const scale = Math.min((rect.width - pad * 2) / spanX, (rect.height - pad * 2) / spanY);
+  const midX = (minX + maxX) / 2;
+  const midY = (minY + maxY) / 2;
+  const cx = rect.width / 2;
+  const cy = rect.height / 2;
+  // Canvas y grows downward; flip so the rotated frame's "up" draws upward on screen.
+  const toScreen = (p) => ({ x: cx + (p.x - midX) * scale, y: cy - (p.y - midY) * scale });
+
+  const screenField = fieldPts.map(toScreen);
+  coachFieldCtx.beginPath();
+  screenField.forEach((p, i) => (i === 0 ? coachFieldCtx.moveTo(p.x, p.y) : coachFieldCtx.lineTo(p.x, p.y)));
+  coachFieldCtx.closePath();
+  coachFieldCtx.fillStyle = 'rgba(27, 175, 122, 0.12)';
+  coachFieldCtx.strokeStyle = cssVar('--series-3');
+  coachFieldCtx.lineWidth = 2;
+  coachFieldCtx.fill();
+  coachFieldCtx.stroke();
+
+  coachFieldCtx.save();
+  coachFieldCtx.beginPath();
+  screenField.forEach((p, i) => (i === 0 ? coachFieldCtx.moveTo(p.x, p.y) : coachFieldCtx.lineTo(p.x, p.y)));
+  coachFieldCtx.closePath();
+  coachFieldCtx.clip(); // fieldPts is already the fitted rectangle, so this is a no-op except for rounding
+  drawPitchMarkings(coachFieldCtx, toScreen, fieldBox, fieldSport);
+  coachFieldCtx.restore();
+
+  playerPts.forEach((p) => {
+    const s = toScreen(p);
+    coachFieldCtx.beginPath();
+    coachFieldCtx.arc(s.x, s.y, 7, 0, Math.PI * 2);
+    coachFieldCtx.fillStyle = cssVar('--series-1');
+    coachFieldCtx.fill();
+    coachFieldCtx.strokeStyle = cssVar('--surface-1');
+    coachFieldCtx.lineWidth = 2;
+    coachFieldCtx.stroke();
+
+    coachFieldCtx.fillStyle = cssVar('--text-primary');
+    coachFieldCtx.font = '600 12px system-ui, sans-serif';
+    coachFieldCtx.textAlign = 'center';
+    coachFieldCtx.fillText(p.label, s.x, s.y - 12);
+  });
+}
+renderCoachField();
+window.addEventListener('resize', renderCoachField);
+
+const terrainCornerInputs = [1, 2, 3, 4].map((i) => ({
+  lat: document.getElementById(`terrainLat${i}`),
+  lon: document.getElementById(`terrainLon${i}`),
+}));
+terrainCornerInputs.forEach((inp, i) => {
+  const c = terrainCorners[i];
+  inp.lat.value = c ? c.lat : '';
+  inp.lon.value = c ? c.lon : '';
+});
+
+// Pick-on-map: click the Settings map to drop the next unset corner pin, drag an
+// existing pin to fine-tune it. The plain lat/lon inputs stay in sync both ways.
+function numberedPinIcon(n) {
+  return L.divIcon({
+    className: 'terrain-pin',
+    html: `<div class="terrain-pin-inner">${n}</div>`,
+    iconSize: [24, 24],
+    iconAnchor: [12, 12],
+  });
+}
+
+let terrainPickerMap = null;
+const terrainMarkers = [null, null, null, null];
+
+function attachTerrainDragHandlers(marker, index) {
+  marker.on('drag', (e) => {
+    const { lat, lng } = e.target.getLatLng();
+    terrainCorners[index] = { lat, lon: lng };
+    terrainCornerInputs[index].lat.value = lat.toFixed(6);
+    terrainCornerInputs[index].lon.value = lng.toFixed(6);
+  });
+  marker.on('dragend', () => {
+    saveTerrainCorners(terrainCorners);
+    renderCoachField();
+  });
+}
+
+function ensureTerrainPickerMap() {
+  if (terrainPickerMap) return terrainPickerMap;
+  const valid = terrainCorners.filter((c) => c && Number.isFinite(c.lat) && Number.isFinite(c.lon));
+  const center = valid.length
+    ? [valid.reduce((s, c) => s + c.lat, 0) / valid.length, valid.reduce((s, c) => s + c.lon, 0) / valid.length]
+    : [0, 0];
+  terrainPickerMap = L.map('terrainMap').setView(center, valid.length ? 17 : 2);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '&copy; OpenStreetMap contributors',
+    maxZoom: 19,
+  }).addTo(terrainPickerMap);
+  terrainPickerMap.on('click', (e) => {
+    const emptyIndex = terrainCorners.findIndex((c) => !c);
+    if (emptyIndex === -1) return; // all 4 set -- drag an existing pin instead
+    setTerrainCornerFromMap(emptyIndex, e.latlng.lat, e.latlng.lng);
+  });
+  terrainPickerMap.invalidateSize();
+
+  // No corners saved yet -- starting at a world view makes it hard to find the
+  // field, so recenter on the coach's current location once the browser reports it.
+  if (!valid.length && navigator.geolocation) {
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        if (terrainCorners.some(Boolean)) return; // a corner was placed while we waited
+        terrainPickerMap.setView([pos.coords.latitude, pos.coords.longitude], 16);
+        terrainPickerMap.invalidateSize();
+      },
+      () => {}, // permission denied / unavailable -- keep the fallback view
+      { timeout: 8000 },
+    );
+  }
+  return terrainPickerMap;
+}
+
+function setTerrainCornerFromMap(index, lat, lon) {
+  terrainCorners[index] = { lat, lon };
+  terrainCornerInputs[index].lat.value = lat.toFixed(6);
+  terrainCornerInputs[index].lon.value = lon.toFixed(6);
+  saveTerrainCorners(terrainCorners);
+
+  const map = ensureTerrainPickerMap();
+  let marker = terrainMarkers[index];
+  if (!marker) {
+    marker = L.marker([lat, lon], { draggable: true, icon: numberedPinIcon(index + 1) }).addTo(map);
+    attachTerrainDragHandlers(marker, index);
+    terrainMarkers[index] = marker;
+  } else {
+    marker.setLatLng([lat, lon]);
+  }
+  renderCoachField();
+}
+
+// Keeps the picker map's pins in sync with terrainCorners after a manual edit +
+// Save (a corner cleared via the text inputs removes its pin; a filled-in one gets
+// a pin created or moved).
+function syncTerrainMarkersFromCorners() {
+  const map = ensureTerrainPickerMap();
+  terrainCorners.forEach((c, i) => {
+    if (c && Number.isFinite(c.lat) && Number.isFinite(c.lon)) {
+      let marker = terrainMarkers[i];
+      if (!marker) {
+        marker = L.marker([c.lat, c.lon], { draggable: true, icon: numberedPinIcon(i + 1) }).addTo(map);
+        attachTerrainDragHandlers(marker, i);
+        terrainMarkers[i] = marker;
+      } else {
+        marker.setLatLng([c.lat, c.lon]);
+      }
+    } else if (terrainMarkers[i]) {
+      map.removeLayer(terrainMarkers[i]);
+      terrainMarkers[i] = null;
+    }
+  });
+}
+syncTerrainMarkersFromCorners();
+
+document.getElementById('saveTerrainBtn').addEventListener('click', () => {
+  terrainCorners = terrainCornerInputs.map((inp) => {
+    const lat = parseFloat(inp.lat.value);
+    const lon = parseFloat(inp.lon.value);
+    return Number.isFinite(lat) && Number.isFinite(lon) ? { lat, lon } : null;
+  });
+  saveTerrainCorners(terrainCorners);
+  syncTerrainMarkersFromCorners();
+  renderCoachField();
+});
+
+document.getElementById('clearSettingsBtn').addEventListener('click', () => {
+  if (!window.confirm('Clear all player names and terrain corners? This cannot be undone.')) return;
+
+  Object.keys(customNames).forEach((k) => delete customNames[k]);
+  saveCustomNames(customNames);
+  for (const row of settingsRows.values()) row.input.value = '';
+  for (const [key, meta] of deviceMeta) refreshLabels(key, meta.boardPeerKey, meta.peerId, meta.board);
+
+  terrainCorners = [null, null, null, null];
+  saveTerrainCorners(terrainCorners);
+  terrainCornerInputs.forEach((inp) => { inp.lat.value = ''; inp.lon.value = ''; });
+  syncTerrainMarkersFromCorners();
+  renderCoachField();
+});
 
 function handleData(msg) {
   const d = msg.data;
@@ -597,7 +1416,11 @@ function handleData(msg) {
   else name = nameByBoardPeer.get(boardPeerKey) ?? null;
 
   const key = name ? `name:${name}` : `board:${board}:peer:${peerId}`;
+  deviceMeta.set(key, { boardPeerKey, peerId, board });
   const peer = getOrCreatePeer(key, peerId, board, name);
+  const coachRow = getOrCreateCoachRow(key, boardPeerKey, peerId, board);
+  getOrCreateSettingsRow(key, boardPeerKey, peerId, board);
+  if (d.name) refreshLabels(key, boardPeerKey, peerId, board);
 
   if (peer.t0 === null) peer.t0 = msg.ts;
   const t = (msg.ts - peer.t0) / 1000;
@@ -616,13 +1439,25 @@ function handleData(msg) {
   if ('central_id' in d) setStat(peer.el, 'statCentral', d.central_id);
   if ('fix' in d) setStat(peer.el, 'statFix', d.fix ? 'Yes' : 'No');
   if ('sats' in d) setStat(peer.el, 'statSats', d.sats);
-  if ('speed' in d) setStat(peer.el, 'statSpeed', d.speed.toFixed(2) + ' m/s');
+  if ('speed' in d) {
+    setStat(peer.el, 'statSpeed', d.speed.toFixed(2) + ' m/s');
+    coachRow.el.querySelector('.coach-speed').textContent = d.speed.toFixed(2) + ' m/s';
+  }
   if ('heading' in d) setStat(peer.el, 'statHeading', d.heading.toFixed(1) + '°');
   if ('lat' in d) setStat(peer.el, 'statLat', d.lat.toFixed(6));
   if ('lon' in d) setStat(peer.el, 'statLon', d.lon.toFixed(6));
 
   if (d.fix && typeof d.lat === 'number' && typeof d.lon === 'number' && (d.lat !== 0 || d.lon !== 0)) {
-    updateSharedMarker(key, name ?? `peer ${peerId}`, d.lat, d.lon, d);
+    const label = customNames[boardPeerKey] ?? name ?? `peer ${peerId}`;
+    updateSharedMarker(key, label, d.lat, d.lon, d);
+    fieldPlayers.set(key, { lat: d.lat, lon: d.lon, label });
+    renderCoachField();
+
+    if (peer.lastFix) {
+      peer.distanceMeters += haversineMeters(peer.lastFix.lat, peer.lastFix.lon, d.lat, d.lon);
+    }
+    peer.lastFix = { lat: d.lat, lon: d.lon };
+    coachRow.el.querySelector('.coach-distance').textContent = formatDistance(peer.distanceMeters);
   }
 
   peer.pendingRaw = JSON.stringify(d, null, 2);
@@ -642,6 +1477,20 @@ function connect() {
     else if (msg.type === 'data') handleData(msg);
   };
 }
+
+document.querySelectorAll('.tab-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b === btn));
+    document.getElementById('dashboardTab').classList.toggle('hidden', btn.dataset.tab !== 'dashboard');
+    document.getElementById('coachTab').classList.toggle('hidden', btn.dataset.tab !== 'coach');
+    document.getElementById('settingsTab').classList.toggle('hidden', btn.dataset.tab !== 'settings');
+    // Leaflet (and the field canvas) can't size themselves correctly while their
+    // container is display:none, so redraw once the tab becomes visible.
+    if (btn.dataset.tab === 'coach') renderCoachField();
+    if (btn.dataset.tab === 'dashboard' && sharedMap.map) sharedMap.map.invalidateSize();
+    if (btn.dataset.tab === 'settings' && terrainPickerMap) terrainPickerMap.invalidateSize();
+  });
+});
 
 connect();
 </script>
